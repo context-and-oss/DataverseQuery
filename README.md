@@ -8,7 +8,7 @@ DataverseQuery provides a fluent, strongly-typed builder pattern for constructin
 
 - **Strongly-typed**: Use C# expressions for columns, filters, and relationships.
 - **Fluent API**: Chainable methods for building complex queries.
-- **Expandable**: Supports both 1:N and N:1 relationship expansion.
+- **Expandable**: Supports 1:N, N:1 and N:N relationships, including nested expansions.
 - **.NET 8 compatible**: Modern SDK and language features.
 
 ## Installation
@@ -27,44 +27,80 @@ PM> Install-Package DataverseQuery
 
 ## Usage
 
-### Basic Query
+### Generate a query and a typed mapper
+
+Write the query directly inside a method in a `partial` class. Choose a name for the result in `.Build<DirectoryRow>()`. **Do not declare `DirectoryRow` yourself**: the package's C# source generator creates it from the inline `Select` and `Expand` calls. This example uses the early-bound proxies from the test project:
 
 ```csharp
-using DataverseQuery;
+using DataverseQuery.QueryBuilder;
 using Microsoft.Xrm.Sdk;
 using Microsoft.Xrm.Sdk.Query;
+using SharedContext;
 
-// Example entity: Account
-var builder = new QueryExpressionBuilder<Account>()
-    .Select(a => a.Name, a => a.AccountNumber)
-    .Where(a => a.StateCode == 0)
-    .Top(10);
+public partial class AccountQueries
+{
+    public void PrintPage(IOrganizationService service, string prefix)
+    {
+        var pattern = prefix + "%";
+        var (query, map) = new QueryExpressionBuilder<Account>()
+            .Where(a => a.Name, ConditionOperator.Like, pattern)
+            .Select(a => a.Name, a => a.StateCode)
+            .Expand(a => a.account_primary_contact, b => b.Select(c => c.FirstName))
+            .Expand(a => a.contact_customer_accounts, b => b
+                .Where(c => c.LastName, ConditionOperator.NotNull)
+                .Select(c => c.LastName))
+            .Build<DirectoryRow>();
 
-QueryExpression query = builder.Build();
+        EntityCollection page = service.RetrieveMultiple(query);
+        foreach (DirectoryRow row in map(page))
+            Print(row);
+    }
+
+    private static void Print(DirectoryRow row)
+    {
+        Console.WriteLine($"{row.Name}: {row.account_primary_contact?.FirstName}");
+        foreach (var contact in row.contact_customer_accounts)
+            Console.WriteLine(contact.LastName);
+        // row.Revenue would not compile: Revenue was not selected.
+    }
+}
 ```
 
-### Expanding Relationships
+`Build<DirectoryRow>()` returns a `ProjectedQuery<DirectoryRow>` with `Query` and `Mapper` properties. The generated records are private to the containing class. Record names stay the same when filters, locals or column order change. Nested types use the navigation path, e.g. `DirectoryRow_account_primary_contact`. Removing a column breaks helpers that still use it. The mapper uses the proxy getters, so money and choice values have the same types as on the proxy.
+
+- Use a unique result name for each query in a top-level, non-generic partial class. Start with `new QueryExpressionBuilder<T>()` and chain calls directly. Use simple `x => x.Property` selectors and select at least one mapped column at each level. Dynamic builder composition is available with plain `Build()` below.
+- Projected expansions are left outer joins. A missing reference maps to `null`, a missing collection to an empty `IReadOnlyList<T>`. Link filters restrict matches, not parents. Nested expansions are supported. XrmContext's `RelationshipMetadata` supplies join keys; older proxies need a lookup on the referencing navigation.
+- Dataverse returns flat rows. The mapper groups by root ID and linked primary keys within each parent, preserving first-seen order. Link IDs needed for grouping are requested automatically but not exposed unless selected. `Top` and paging apply to **flat rows**, not whole parent collections. Combine pages before mapping if a parent can span pages.
+- `Query` is a normal SDK `QueryExpression`. You can configure ordering, paging and other SDK options before execution. Keep the selected columns, aliases, links and IDs intact for the mapper.
+
+### Many-to-many relationships
+
+Use `Expand` on a collection just like a one-to-many relationship. For example, with XrmContext proxies for teams and users:
 
 ```csharp
-var builder = new QueryExpressionBuilder<Account>()
-    .Select(a => a.Name)
-    .Expand(a => a.PrimaryContactId, contact =>
-        contact.Select(c => c.FullName)
-               .Where(c => c.StateCode == 0)
-    );
+var (query, map) = new QueryExpressionBuilder<Team>()
+    .Select(t => t.Name)
+    .Expand(t => t.teammembership_association, users => users.Select(u => u.FullName))
+    .Build<TeamRow>();
+
+var teams = map(service.RetrieveMultiple(query));
 ```
 
-## Features
+Query construction is offline. XrmContext's `RelationshipMetadata` supplies the intersect columns and `IntersectEntityName` for both directions. If your proxies predate this field, regenerate them before using N:N expansions. The collection contains only projected users, with no intermediate record. Each N:N expansion uses two SDK links. The schema name is not used as a guess for the table name.
 
-- Strongly-typed column selection (`Select`)
-- Strongly-typed filters (`Where`) — currently supports simple equality
-- Relationship expansion (`Expand`) for both collections and references
-- Top N results (`Top`)
+### Build a plain QueryExpression
 
-## Limitations
+For dynamic composition without a generated mapper, use `Build()`. Plain `Build()` uses inner joins and returns the SDK query only:
 
-- The `Where` method currently only supports simple equality expressions (e.g., `e => e.Prop == value`).
-- Advanced filter logic (AND/OR nesting, other operators) is not yet supported.
+```csharp
+var query = new QueryExpressionBuilder<Account>()
+    .Select(a => a.Name, a => a.AccountNumber)
+    .WhereAny(group => group
+        .Where(a => a.Name, ConditionOperator.Like, "A%")
+        .Where(a => a.AccountNumber, ConditionOperator.Equal, "123"))
+    .Top(10)
+    .Build();
+```
 
 ## Development
 

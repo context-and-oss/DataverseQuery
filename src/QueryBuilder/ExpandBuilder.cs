@@ -1,21 +1,14 @@
-namespace DataverseQuery.QueryBuilder
-{
-    public sealed class ExpandBuilder
-    {
-        public string RelationshipName { get; }
+using System.Reflection;
+using Microsoft.Xrm.Sdk.Query;
 
-        public Type TargetType { get; }
+namespace DataverseQuery.QueryBuilder;
 
-        public IQueryBuilder Builder { get; }
-
-        public bool IsCollection { get; }
-
-        public ExpandBuilder(string relationshipName, Type targetType, IQueryBuilder builder, bool isCollection)
-        {
-            RelationshipName = relationshipName;
-            TargetType = targetType;
-            Builder = builder;
-            IsCollection = isCollection;
-        }
-    }
-}
+internal sealed record ExpandBuilder(
+    Type SourceType,
+    Type TargetType,
+    PropertyInfo Navigation,
+    string RelationshipName,
+    bool IsCollection,
+    ColumnSet Columns,
+    FilterExpression Criteria,
+    IReadOnlyList<ExpandBuilder> Children);

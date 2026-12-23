@@ -15,7 +15,7 @@ namespace DataverseQuery.Tests
             var query = builder.Build();
             Assert.Single(query.LinkEntities);
             var link = query.LinkEntities[0];
-            Assert.Equal("contact_customer_accounts", link.LinkToEntityName);
+            Assert.Equal("contact", link.LinkToEntityName);
             Assert.Equal(2, link.Columns.Columns.Count);
             Assert.Contains("firstname", link.Columns.Columns);
             Assert.Contains("lastname", link.Columns.Columns);
@@ -30,7 +30,7 @@ namespace DataverseQuery.Tests
             var query = builder.Build();
             Assert.Single(query.LinkEntities);
             var link = query.LinkEntities[0];
-            Assert.Equal("account_primary_contact", link.LinkToEntityName);
+            Assert.Equal("contact", link.LinkToEntityName);
             Assert.Equal(2, link.Columns.Columns.Count);
             Assert.Contains("firstname", link.Columns.Columns);
             Assert.Contains("lastname", link.Columns.Columns);
@@ -49,10 +49,10 @@ namespace DataverseQuery.Tests
             var query = builder.Build();
             Assert.Single(query.LinkEntities);
             var link = query.LinkEntities[0];
-            Assert.Equal("account_parent_account", link.LinkToEntityName);
+            Assert.Equal("account", link.LinkToEntityName);
             Assert.Single(link.LinkEntities);
             var nestedLink = link.LinkEntities[0];
-            Assert.Equal("account_primary_contact", nestedLink.LinkToEntityName);
+            Assert.Equal("contact", nestedLink.LinkToEntityName);
             Assert.NotNull(nestedLink.LinkCriteria);
             Assert.Single(nestedLink.LinkCriteria.Filters);
             var filter = nestedLink.LinkCriteria.Filters[0];

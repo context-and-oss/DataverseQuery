@@ -17,6 +17,8 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <ProjectReference Include="../QueryGenerator/QueryGenerator.csproj" ReferenceOutputAssembly="false" OutputItemType="Analyzer" />
+    <None Include="../QueryGenerator/bin/$(Configuration)/netstandard2.0/QueryGenerator.dll" Pack="true" PackagePath="analyzers/dotnet/cs" />
     <PackageReference Include="Microsoft.PowerPlatform.Dataverse.Client" Version="1.2.9" />
     <None Include="..\..\README.md" Pack="true" PackagePath="" />
   </ItemGroup>

@@ -1,0 +1,60 @@
+using System.Reflection;
+using Microsoft.Xrm.Sdk;
+using Microsoft.Xrm.Sdk.Client;
+
+namespace DataverseQuery.QueryBuilder;
+
+internal static class EntityMetadata
+{
+    internal static string Name(Type type) => type.GetCustomAttribute<EntityLogicalNameAttribute>()?.LogicalName
+        ?? type.GetField("EntityLogicalName")?.GetValue(null) as string ?? type.Name.ToLowerInvariant();
+
+    internal static string Key(Type type) => type.GetProperty(nameof(Entity.Id))?.GetCustomAttribute<AttributeLogicalNameAttribute>()?.LogicalName
+        ?? throw new InvalidOperationException($"Missing primary key metadata for {type.Name}.Id.");
+
+    internal static (string From, string To, string? Intersect) Join(ExpandBuilder expand)
+    {
+        var source = expand.SourceType;
+        var target = expand.TargetType;
+        var property = expand.Navigation;
+
+        // XrmContext emits this attribute in the consumer's namespace.
+        var metadata = property.CustomAttributes.SingleOrDefault(a => a.AttributeType.Name == "RelationshipMetadataAttribute");
+        if (metadata != null)
+        {
+            var args = metadata.ConstructorArguments;
+            if (args.Count < 4 || args[1].Value is not string { Length: > 0 } from
+                || args[2].Value as string != Name(target) || args[3].Value is not string { Length: > 0 } to)
+            {
+                throw new NotSupportedException($"Invalid relationship metadata on {property.Name}.");
+            }
+
+            // XrmContext already orders the intersect columns relative to this navigation.
+            if (expand.IsCollection && args[0].Value as string == "ManyToMany")
+            {
+                var intersect = args.Count > 5 ? args[5].Value as string : null;
+                if (string.IsNullOrWhiteSpace(intersect))
+                {
+                    throw new InvalidOperationException($"Missing IntersectEntityName for {expand.RelationshipName}. Regenerate the proxies with XrmContext.");
+                }
+
+                return (from, to, intersect);
+            }
+
+            var expected = expand.IsCollection ? "OneToMany" : "ManyToOne";
+            if (args[0].Value as string != expected)
+            {
+                throw new NotSupportedException($"Unsupported relationship metadata on {property.Name}.");
+            }
+
+            return (from, to, null);
+        }
+
+        // Older proxies annotate the lookup only on the referencing side.
+        var reference = expand.IsCollection ? target.GetProperties().SingleOrDefault(p => p.PropertyType == source
+            && p.GetCustomAttribute<RelationshipSchemaNameAttribute>()?.SchemaName == expand.RelationshipName) : property;
+        var lookup = reference?.GetCustomAttribute<AttributeLogicalNameAttribute>()?.LogicalName
+            ?? throw new InvalidOperationException($"Cannot determine lookup for {expand.RelationshipName}.");
+        return expand.IsCollection ? (Key(source), lookup, null) : (lookup, Key(target), null);
+    }
+}
