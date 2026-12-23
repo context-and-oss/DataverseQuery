@@ -1,4 +1,5 @@
 using System.Linq.Expressions;
+using System.Reflection;
 using DataverseQuery.QueryBuilder.Interfaces;
 using DataverseQuery.QueryBuilder.Services;
 using Microsoft.Xrm.Sdk;
@@ -6,7 +7,7 @@ using Microsoft.Xrm.Sdk.Query;
 
 namespace DataverseQuery.QueryBuilder
 {
-    public sealed class QueryExpressionBuilder<TEntity> : IQueryBuilder
+    public sealed class QueryExpressionBuilder<TEntity>
         where TEntity : Entity
     {
         private readonly string entityLogicalName;
@@ -21,13 +22,8 @@ namespace DataverseQuery.QueryBuilder
         /// Initializes a new instance of the <see cref="QueryExpressionBuilder{TEntity}"/> class.
         /// </summary>
         public QueryExpressionBuilder()
+            : this(new AttributeNameResolver(), new ValueConverter())
         {
-            var logicalNameProp = typeof(TEntity).GetField("EntityLogicalName");
-            entityLogicalName = logicalNameProp?.GetValue(null) as string
-                ?? typeof(TEntity).Name.ToLowerInvariant();
-
-            attributeNameResolver = new AttributeNameResolver();
-            valueConverter = new ValueConverter();
         }
 
         /// <summary>
@@ -40,23 +36,20 @@ namespace DataverseQuery.QueryBuilder
             IAttributeNameResolver attributeNameResolver,
             IValueConverter valueConverter)
         {
-            var logicalNameProp = typeof(TEntity).GetField("EntityLogicalName");
-            entityLogicalName = logicalNameProp?.GetValue(null) as string
-                ?? typeof(TEntity).Name.ToLowerInvariant();
+            entityLogicalName = EntityMetadata.Name(typeof(TEntity));
 
             this.attributeNameResolver = attributeNameResolver ?? throw new ArgumentNullException(nameof(attributeNameResolver));
             this.valueConverter = valueConverter ?? throw new ArgumentNullException(nameof(valueConverter));
         }
 
-        // Implement interface methods
-        public ColumnSet GetColumns()
+        private ColumnSet GetColumns()
         {
             return columns.Count > 0
                 ? new ColumnSet(columns.ToArray())
                 : new ColumnSet(true);
         }
 
-        public FilterExpression GetCombinedFilter()
+        private FilterExpression GetCombinedFilter()
         {
             if (filters.Count == 0)
                 return new FilterExpression();
@@ -70,18 +63,13 @@ namespace DataverseQuery.QueryBuilder
             return filter;
         }
 
-        public IEnumerable<ExpandBuilder> GetExpands()
-        {
-            return expands.AsReadOnly();
-        }
-
-        public QueryExpressionBuilder<TEntity> Select(params Expression<Func<TEntity, object>>[] selectors)
+        public QueryExpressionBuilder<TEntity> Select(params Expression<Func<TEntity, object?>>[] selectors)
         {
             ArgumentNullException.ThrowIfNull(selectors);
 
             foreach (var selector in selectors)
             {
-                var name = attributeNameResolver.GetAttributeName<TEntity, object>(selector);
+                var name = attributeNameResolver.GetAttributeName<TEntity, object?>(selector);
                 if (!string.IsNullOrEmpty(name))
                 {
                     columns.Add(name);
@@ -118,19 +106,7 @@ namespace DataverseQuery.QueryBuilder
             ArgumentNullException.ThrowIfNull(navigation);
             ArgumentNullException.ThrowIfNull(configure);
 
-            var relName = GetRelationshipSchemaName(navigation);
-            if (!string.IsNullOrEmpty(relName))
-            {
-                var childBuilder = new QueryExpressionBuilder<TTarget>();
-                configure.Invoke(childBuilder);
-                expands.Add(new ExpandBuilder(
-                    relName,
-                    typeof(TTarget),
-                    childBuilder,
-                    true));
-            }
-
-            return this;
+            return AddExpand(navigation, configure, true);
         }
 
         public QueryExpressionBuilder<TEntity> Expand<TTarget>(
@@ -141,19 +117,7 @@ namespace DataverseQuery.QueryBuilder
             ArgumentNullException.ThrowIfNull(navigation);
             ArgumentNullException.ThrowIfNull(configure);
 
-            var relName = GetRelationshipSchemaName(navigation);
-            if (!string.IsNullOrEmpty(relName))
-            {
-                var childBuilder = new QueryExpressionBuilder<TTarget>();
-                configure.Invoke(childBuilder);
-                expands.Add(new ExpandBuilder(
-                    relName,
-                    typeof(TTarget),
-                    childBuilder,
-                    false));
-            }
-
-            return this;
+            return AddExpand(navigation, configure, false);
         }
 
         public QueryExpressionBuilder<TEntity> Top(int count)
@@ -162,201 +126,51 @@ namespace DataverseQuery.QueryBuilder
             return this;
         }
 
+        private QueryExpressionBuilder<TEntity> AddExpand<TTarget>(LambdaExpression navigation, Action<QueryExpressionBuilder<TTarget>> configure, bool collection)
+            where TTarget : Entity
+        {
+            if (navigation.Body is not MemberExpression { Member: PropertyInfo property } member
+                || member.Expression != navigation.Parameters[0]
+                || property.GetCustomAttribute<RelationshipSchemaNameAttribute>() is not { } relationship)
+            {
+                throw new ArgumentException("Select a direct relationship property.", nameof(navigation));
+            }
+
+            var child = new QueryExpressionBuilder<TTarget>();
+            configure(child);
+            expands.Add(new ExpandBuilder(
+                typeof(TEntity),
+                typeof(TTarget),
+                property,
+                relationship.SchemaName,
+                collection,
+                child.GetColumns(),
+                child.GetCombinedFilter(),
+                child.expands));
+            return this;
+        }
+
         public QueryExpression Build()
         {
-            var qe = new QueryExpression(entityLogicalName)
-            {
-                ColumnSet = columns.Count > 0 ? new ColumnSet(columns.ToArray()) : new ColumnSet(true),
-            };
-
-            if (filters.Count > 0)
-            {
-                var filter = new FilterExpression(LogicalOperator.And);
-                foreach (var f in filters)
-                {
-                    filter.AddFilter(f);
-                }
-
-                qe.Criteria = filter;
-            }
-
-            foreach (var expand in expands)
-            {
-                var link = BuildLinkEntity(expand);
-                qe.LinkEntities.Add(link);
-            }
-
-            if (topCount.HasValue)
-            {
-                qe.TopCount = topCount;
-            }
-
-            return qe;
+            var query = CreateQuery();
+            ProjectionLink.AddLinks(query.LinkEntities, expands, null);
+            return query;
         }
 
-        public LinkEntity BuildLinkEntity(ExpandBuilder expand)
+        public ProjectedQuery<TResult> Build<TResult>()
+            where TResult : IQueryRow<TEntity, TResult>
         {
-            ArgumentNullException.ThrowIfNull(expand);
-
-            var (fromAttr, toAttr) = GetLinkAttributes(expand);
-
-            var link = new LinkEntity
-            {
-                JoinOperator = JoinOperator.Inner,
-                LinkToEntityName = expand.RelationshipName,
-                LinkFromEntityName = entityLogicalName,
-                LinkFromAttributeName = fromAttr,
-                LinkToAttributeName = toAttr,
-            };
-
-            var expandBuilder = expand.Builder;
-            link.Columns = expandBuilder.GetColumns();
-            link.LinkCriteria = expandBuilder.GetCombinedFilter();
-
-            // Build nested expands using interface
-            foreach (var childExpand in expandBuilder.GetExpands())
-            {
-                var childLink = expandBuilder.BuildLinkEntity(childExpand);
-                link.LinkEntities.Add(childLink);
-            }
-
-            return link;
+            var query = CreateQuery();
+            var links = ProjectionLink.AddLinks(query.LinkEntities, expands, "dq");
+            return new ProjectedQuery<TResult>(query, results => ProjectionRow<TEntity>.Map(results, links, TResult.Create));
         }
 
-        private static (string FromAttr, string ToAttr) GetLinkAttributes(ExpandBuilder expand)
+        private QueryExpression CreateQuery() => new(entityLogicalName)
         {
-            if (expand.IsCollection)
-            {
-                return GetLinkAttributesForCollection(expand.RelationshipName);
-            }
-            else if (expand.TargetType == typeof(TEntity))
-            {
-                var fromAttr = expand.RelationshipName + "id";
-                var toAttr = expand.RelationshipName + "id";
-                return (fromAttr, toAttr);
-            }
-            else
-            {
-                return GetLinkAttributesForReference(expand.RelationshipName, typeof(TEntity), expand.TargetType);
-            }
-        }
-
-        private static string GetEntityLogicalName(Type t)
-        {
-            var logicalNameProp = t.GetField("EntityLogicalName");
-            return logicalNameProp?.GetValue(null) as string ?? t.Name.ToLowerInvariant();
-        }
-
-        // --- Helpers ---
-        private static string? GetRelationshipSchemaName<TTarget>(Expression<Func<TEntity, TTarget>> navigation)
-        {
-            string? propName = null;
-            if (navigation.Body is MemberExpression member)
-            {
-                propName = member.Member.Name;
-            }
-            else if (navigation.Body is UnaryExpression unary && unary.Operand is MemberExpression m)
-            {
-                propName = m.Member.Name;
-            }
-            else if (navigation.Body is MethodCallExpression methodCall &&
-                methodCall.Method.Name == "GetRelatedEntity" && methodCall.Arguments.Count > 0 &&
-                methodCall.Arguments[0] is ConstantExpression constExpr &&
-                constExpr.Value is string s)
-            {
-                propName = s;
-            }
-
-            if (string.IsNullOrEmpty(propName))
-                return null;
-
-#pragma warning disable S6602
-            var prop = typeof(TEntity).GetProperties()
-                .FirstOrDefault(p => p.Name.Equals(propName, StringComparison.OrdinalIgnoreCase));
-#pragma warning restore S6602
-            if (prop != null)
-            {
-#pragma warning disable S6602
-                var attr = prop.GetCustomAttributes(false)
-                    .FirstOrDefault(a => a.GetType().Name == "RelationshipSchemaNameAttribute");
-#pragma warning restore S6602
-                var schemaNameProp = attr != null ? attr.GetType().GetProperty("SchemaName") : null;
-                var schemaName = schemaNameProp != null ? schemaNameProp.GetValue(attr) as string : null;
-                if (!string.IsNullOrEmpty(schemaName))
-                    return schemaName;
-            }
-
-            return propName;
-        }
-
-        private static string? GetRelationshipSchemaName<TTarget>(Expression<Func<TEntity, IEnumerable<TTarget>>> navigation)
-        {
-            string? propName = null;
-            if (navigation.Body is MemberExpression member)
-            {
-                propName = member.Member.Name;
-            }
-            else if (navigation.Body is UnaryExpression unary && unary.Operand is MemberExpression m)
-            {
-                propName = m.Member.Name;
-            }
-
-            if (string.IsNullOrEmpty(propName))
-                return null;
-
-#pragma warning disable S6602
-            var prop = typeof(TEntity).GetProperties()
-                .FirstOrDefault(p => p.Name.Equals(propName, StringComparison.OrdinalIgnoreCase));
-#pragma warning restore S6602
-            if (prop != null)
-            {
-#pragma warning disable S6602
-                var attr = prop.GetCustomAttributes(false)
-                    .FirstOrDefault(a => a.GetType().Name == "RelationshipSchemaNameAttribute");
-#pragma warning restore S6602
-                if (attr != null)
-                {
-                    var schemaNameProp = attr.GetType().GetProperty("SchemaName");
-                    var schemaName = schemaNameProp?.GetValue(attr) as string;
-                    if (!string.IsNullOrEmpty(schemaName))
-                        return schemaName;
-                }
-            }
-
-            return propName;
-        }
-
-        // For 1:N (collection) navigation property
-        private static (string FromAttr, string ToAttr) GetLinkAttributesForCollection(string relName)
-        {
-            var fromAttr = relName + "id";
-            var toAttr = relName + "id";
-            return (fromAttr, toAttr);
-        }
-
-        // For N:1 (reference) navigation property
-        private static (string FromAttr, string ToAttr) GetLinkAttributesForReference(string relName, Type sourceType, Type targetType)
-        {
-            var prop = sourceType.GetProperty(relName);
-#pragma warning disable S6602
-            var attr = prop?.GetCustomAttributes(false)
-                .FirstOrDefault(a => a.GetType().Name == "AttributeLogicalNameAttribute");
-#pragma warning restore S6602
-            string? fromAttr = null;
-            if (attr is not null)
-            {
-                var propInfo = attr.GetType().GetProperty("LogicalName");
-                fromAttr = propInfo?.GetValue(attr) as string;
-            }
-
-            if (string.IsNullOrEmpty(fromAttr))
-            {
-                fromAttr = relName + "id";
-            }
-
-            var toAttr = GetEntityLogicalName(targetType) + "id";
-            return (fromAttr, toAttr);
-        }
+            ColumnSet = GetColumns(),
+            Criteria = GetCombinedFilter(),
+            TopCount = topCount,
+        };
 
         /// <summary>
         /// Adds a grouped set of filter conditions with the specified logical operator.

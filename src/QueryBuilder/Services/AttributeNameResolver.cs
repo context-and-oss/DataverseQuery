@@ -1,4 +1,5 @@
 using System.Linq.Expressions;
+using System.Reflection;
 using DataverseQuery.QueryBuilder.Interfaces;
 using Microsoft.Xrm.Sdk;
 
@@ -15,18 +16,22 @@ namespace DataverseQuery.QueryBuilder.Services
         /// <typeparam name="TEntity">The entity type.</typeparam>
         /// <typeparam name="TValue">The value type of the property.</typeparam>
         /// <param name="fieldSelector">The lambda expression selecting the property.</param>
-        /// <returns>The attribute name in lowercase, or null if it cannot be resolved.</returns>
+        /// <returns>The mapped logical name, falling back to the lowercase property name.</returns>
         public string? GetAttributeName<TEntity, TValue>(Expression<Func<TEntity, TValue>> fieldSelector)
             where TEntity : Entity
         {
             ArgumentNullException.ThrowIfNull(fieldSelector);
 
-            return fieldSelector.Body switch
+            var body = fieldSelector.Body is UnaryExpression { NodeType: ExpressionType.Convert } cast ? cast.Operand : fieldSelector.Body;
+            if (body is not MemberExpression member || member.Expression != fieldSelector.Parameters[0]
+                || member.Member.IsDefined(typeof(RelationshipSchemaNameAttribute)))
             {
-                MemberExpression member => member.Member.Name.ToLowerInvariant(),
-                UnaryExpression { Operand: MemberExpression unaryMember } => unaryMember.Member.Name.ToLowerInvariant(),
-                _ => null,
-            };
+                throw new ArgumentException("Select a direct column property.", nameof(fieldSelector));
+            }
+
+            // Expression trees can refer to Entity.Id rather than the annotated proxy override.
+            var property = typeof(TEntity).GetProperty(member.Member.Name) ?? member.Member;
+            return property.GetCustomAttribute<AttributeLogicalNameAttribute>()?.LogicalName ?? member.Member.Name.ToLowerInvariant();
         }
     }
 }
