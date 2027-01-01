@@ -56,4 +56,12 @@ jobs:
         user: ${{ vars.NUGET_USER }}
 
     - name: Publish to NuGet
-      run: dotnet nuget push ./artifacts/*.nupkg --api-key "${{ steps.login.outputs.NUGET_API_KEY }}" --source https://api.nuget.org/v3/index.json --skip-duplicate
+      shell: pwsh
+      env:
+        NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+      run: |
+        $packages = @(Get-ChildItem -Path ./artifacts -Filter 'DataverseQuery.*.nupkg' -File)
+        if ($packages.Count -ne 1) {
+          throw "Expected one DataverseQuery package in ./artifacts, found $($packages.Count)."
+        }
+        dotnet nuget push $packages[0].FullName --api-key "$env:NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate
