@@ -1,6 +1,6 @@
 # DataverseQuery
 
-**Strongly-typed QueryExpression builder for Dataverse (.NET 8)**
+**Strongly-typed QueryExpression builder for Dataverse (.NET 10 and .NET Framework 4.8)**
 
 ## Overview
 
@@ -9,7 +9,7 @@ DataverseQuery provides a fluent, strongly-typed builder pattern for constructin
 - **Strongly-typed**: Use C# expressions for columns, filters, and relationships.
 - **Fluent API**: Chainable methods for building complex queries.
 - **Expandable**: Supports 1:N, N:1 and N:N relationships, including nested expansions.
-- **.NET 8 compatible**: Modern SDK and language features.
+- **Dual targeting**: Supports .NET 10 (`net10.0`) and .NET Framework 4.8 (`net48`).
 
 ## Installation
 
@@ -28,6 +28,8 @@ PM> Install-Package DataverseQuery
 ## Usage
 
 ### Generate a query and a typed mapper
+
+The source generator requires a Roslyn 4.8 or newer compiler. For .NET Framework 4.8 projects, set `<LangVersion>12.0</LangVersion>` in your project file.
 
 Write the query directly inside a method in a `partial` class. Choose a name for the result in `.Build<DirectoryRow>()`. **Do not declare `DirectoryRow` yourself**: the package's C# source generator creates it from the inline `Select` and `Expand` calls. This example uses the early-bound proxies from the test project:
 

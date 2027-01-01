@@ -19,7 +19,7 @@ namespace DataverseQuery.QueryBuilder.Services
         /// <exception cref="ArgumentException">Thrown when any value in the array is null.</exception>
         public object[] ConvertValues<TValue>(TValue[] values)
         {
-            ArgumentNullException.ThrowIfNull(values);
+            Guard.ThrowIfNull(values, nameof(values));
 
             return values
                 .Cast<object>()

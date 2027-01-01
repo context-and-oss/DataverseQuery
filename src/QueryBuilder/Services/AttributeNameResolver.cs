@@ -20,7 +20,7 @@ namespace DataverseQuery.QueryBuilder.Services
         public string? GetAttributeName<TEntity, TValue>(Expression<Func<TEntity, TValue>> fieldSelector)
             where TEntity : Entity
         {
-            ArgumentNullException.ThrowIfNull(fieldSelector);
+            Guard.ThrowIfNull(fieldSelector, nameof(fieldSelector));
 
             var body = fieldSelector.Body is UnaryExpression { NodeType: ExpressionType.Convert } cast ? cast.Operand : fieldSelector.Body;
             if (body is not MemberExpression member || member.Expression != fieldSelector.Parameters[0]

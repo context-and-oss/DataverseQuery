@@ -35,9 +35,9 @@ public sealed class ProjectionRow<TEntity>
             }
 
             var child = new Entity(EntityMetadata.Name(typeof(TChild)), id);
-            foreach (var (name, value) in group.First().Attributes)
+            foreach (var pair in group.First().Attributes)
             {
-                if (name.StartsWith(prefix, StringComparison.Ordinal) && value is AliasedValue attribute)
+                if (pair.Key.StartsWith(prefix, StringComparison.Ordinal) && pair.Value is AliasedValue attribute)
                 {
                     child[attribute.AttributeLogicalName] = attribute.Value;
                 }
@@ -49,7 +49,7 @@ public sealed class ProjectionRow<TEntity>
 
     internal static TResult[] Map<TResult>(EntityCollection results, ProjectionLink[] links, Func<ProjectionRow<TEntity>, TResult> project)
     {
-        ArgumentNullException.ThrowIfNull(results);
+        Guard.ThrowIfNull(results, nameof(results));
         if (links.Length == 0)
         {
             return results.Entities.Select(row => project(new ProjectionRow<TEntity>(row, Array.Empty<Entity>(), links))).ToArray();
