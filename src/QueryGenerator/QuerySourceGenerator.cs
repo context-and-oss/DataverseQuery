@@ -24,8 +24,17 @@ public sealed class QuerySourceGenerator : IIncrementalGenerator
                 Expression: MemberAccessExpressionSyntax { Name: GenericNameSyntax { Identifier.ValueText: "Build", Arity: 1 } },
             },
             static (ctx, _) => ReadQuery(ctx)).Where(static query => query != null);
-        context.RegisterSourceOutput(queries.Collect(), static (output, items) =>
+        var needsInit = context.CompilationProvider.Select(static (compilation, _) =>
+            compilation.GetTypeByMetadataName("System.Runtime.CompilerServices.IsExternalInit") is not { } marker
+            || !compilation.IsSymbolAccessibleWithin(marker, compilation.Assembly));
+        context.RegisterSourceOutput(queries.Collect().Combine(needsInit), static (output, input) =>
         {
+            var (items, emitInit) = input;
+            if (emitInit && items.Length > 0)
+            {
+                output.AddSource("IsExternalInit.g.cs", "namespace System.Runtime.CompilerServices { internal static class IsExternalInit { } }");
+            }
+
             var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var item in items)
             {

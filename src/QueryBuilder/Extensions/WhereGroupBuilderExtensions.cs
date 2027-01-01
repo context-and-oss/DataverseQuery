@@ -25,7 +25,7 @@ namespace DataverseQuery.QueryBuilder.Extensions
             TValue value)
             where TEntity : Entity
         {
-            ArgumentNullException.ThrowIfNull(builder);
+            Guard.ThrowIfNull(builder, nameof(builder));
             return builder.Where(fieldSelector, ConditionOperator.Equal, value);
         }
 
@@ -44,7 +44,7 @@ namespace DataverseQuery.QueryBuilder.Extensions
             string pattern)
             where TEntity : Entity
         {
-            ArgumentNullException.ThrowIfNull(builder);
+            Guard.ThrowIfNull(builder, nameof(builder));
             return builder.Where(fieldSelector, ConditionOperator.Like, pattern);
         }
 
@@ -64,7 +64,7 @@ namespace DataverseQuery.QueryBuilder.Extensions
             params TValue[] values)
             where TEntity : Entity
         {
-            ArgumentNullException.ThrowIfNull(builder);
+            Guard.ThrowIfNull(builder, nameof(builder));
             return builder.Where(fieldSelector, ConditionOperator.In, values);
         }
 
@@ -84,7 +84,7 @@ namespace DataverseQuery.QueryBuilder.Extensions
             TValue value)
             where TEntity : Entity
         {
-            ArgumentNullException.ThrowIfNull(builder);
+            Guard.ThrowIfNull(builder, nameof(builder));
             return builder.Where(fieldSelector, ConditionOperator.NotEqual, value);
         }
 
@@ -104,7 +104,7 @@ namespace DataverseQuery.QueryBuilder.Extensions
             TValue value)
             where TEntity : Entity
         {
-            ArgumentNullException.ThrowIfNull(builder);
+            Guard.ThrowIfNull(builder, nameof(builder));
             return builder.Where(fieldSelector, ConditionOperator.GreaterThan, value);
         }
 
@@ -124,7 +124,7 @@ namespace DataverseQuery.QueryBuilder.Extensions
             TValue value)
             where TEntity : Entity
         {
-            ArgumentNullException.ThrowIfNull(builder);
+            Guard.ThrowIfNull(builder, nameof(builder));
             return builder.Where(fieldSelector, ConditionOperator.LessThan, value);
         }
 
@@ -142,7 +142,7 @@ namespace DataverseQuery.QueryBuilder.Extensions
             Expression<Func<TEntity, TValue>> fieldSelector)
             where TEntity : Entity
         {
-            ArgumentNullException.ThrowIfNull(builder);
+            Guard.ThrowIfNull(builder, nameof(builder));
             return builder.Where(fieldSelector, ConditionOperator.Null);
         }
 
@@ -160,7 +160,7 @@ namespace DataverseQuery.QueryBuilder.Extensions
             Expression<Func<TEntity, TValue>> fieldSelector)
             where TEntity : Entity
         {
-            ArgumentNullException.ThrowIfNull(builder);
+            Guard.ThrowIfNull(builder, nameof(builder));
             return builder.Where(fieldSelector, ConditionOperator.NotNull);
         }
     }

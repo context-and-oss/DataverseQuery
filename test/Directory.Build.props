@@ -11,17 +11,11 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Atc.Test" Version="1.1.17" />
-    <PackageReference Include="NSubstitute.Analyzers.CSharp" Version="1.0.16" PrivateAssets="All" />
+    <PackageReference Include="xunit" Version="2.9.0" />
     <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" PrivateAssets="All" />
   </ItemGroup>
 
   <ItemGroup>
-    <Using Include="Atc.Test" />
-    <Using Include="AutoFixture" />
-    <Using Include="AutoFixture.Xunit2" />
-    <Using Include="FluentAssertions" />
-    <Using Include="NSubstitute" />
     <Using Include="Xunit" />
   </ItemGroup>
 

@@ -41,7 +41,7 @@ internal sealed record ProjectionLink(string Alias, string Key, ProjectionLink[]
                 continue;
             }
 
-            var alias = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{prefix}_{projections.Count}");
+            var alias = prefix + "_" + projections.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
             link.EntityAlias = alias;
             var key = EntityMetadata.Key(expand.TargetType);
             if (!link.Columns.AllColumns && !link.Columns.Columns.Contains(key, StringComparer.Ordinal))

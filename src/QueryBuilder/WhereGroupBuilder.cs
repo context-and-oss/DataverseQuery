@@ -44,8 +44,8 @@ namespace DataverseQuery.QueryBuilder
             ConditionOperator op,
             params TValue[] values)
         {
-            ArgumentNullException.ThrowIfNull(fieldSelector);
-            ArgumentNullException.ThrowIfNull(values);
+            Guard.ThrowIfNull(fieldSelector, nameof(fieldSelector));
+            Guard.ThrowIfNull(values, nameof(values));
 
             var attributeName = attributeNameResolver.GetAttributeName(fieldSelector);
             if (!string.IsNullOrEmpty(attributeName))

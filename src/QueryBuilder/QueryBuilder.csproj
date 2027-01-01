@@ -1,9 +1,10 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
+    <TargetFrameworks>net10.0;net48</TargetFrameworks>
     <PackageId>DataverseQuery</PackageId>
     <Description>Strongly-typed QueryExpression builder for Dataverse, with a fluent builder pattern
-      and extension methods for IOrganizationService. .NET 8 compatible.</Description>
+      and extension methods for IOrganizationService. .NET 10 and .NET Framework 4.8 compatible.</Description>
     <RepositoryUrl>https://github.com/delegateas/DataverseQuery</RepositoryUrl>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageProjectUrl>https://github.com/delegateas/DataverseQuery</PackageProjectUrl>
@@ -20,6 +21,7 @@
     <ProjectReference Include="../QueryGenerator/QueryGenerator.csproj" ReferenceOutputAssembly="false" OutputItemType="Analyzer" />
     <None Include="../QueryGenerator/bin/$(Configuration)/netstandard2.0/QueryGenerator.dll" Pack="true" PackagePath="analyzers/dotnet/cs" />
     <PackageReference Include="Microsoft.PowerPlatform.Dataverse.Client" Version="1.2.9" />
+    <PackageReference Include="System.Security.Cryptography.Xml" Version="10.0.16" Condition="'$(TargetFramework)' == 'net10.0'" />
     <None Include="..\..\README.md" Pack="true" PackagePath="" />
   </ItemGroup>
 </Project>

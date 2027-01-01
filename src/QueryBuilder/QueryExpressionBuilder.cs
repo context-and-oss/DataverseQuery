@@ -65,12 +65,12 @@ namespace DataverseQuery.QueryBuilder
 
         public QueryExpressionBuilder<TEntity> Select(params Expression<Func<TEntity, object?>>[] selectors)
         {
-            ArgumentNullException.ThrowIfNull(selectors);
+            Guard.ThrowIfNull(selectors, nameof(selectors));
 
             foreach (var selector in selectors)
             {
                 var name = attributeNameResolver.GetAttributeName<TEntity, object?>(selector);
-                if (!string.IsNullOrEmpty(name))
+                if (name is { Length: > 0 })
                 {
                     columns.Add(name);
                 }
@@ -84,11 +84,11 @@ namespace DataverseQuery.QueryBuilder
             ConditionOperator op,
             params TValue[] values)
         {
-            ArgumentNullException.ThrowIfNull(fieldSelector);
-            ArgumentNullException.ThrowIfNull(values);
+            Guard.ThrowIfNull(fieldSelector, nameof(fieldSelector));
+            Guard.ThrowIfNull(values, nameof(values));
 
             var name = attributeNameResolver.GetAttributeName(fieldSelector);
-            if (!string.IsNullOrEmpty(name))
+            if (name is { Length: > 0 })
             {
                 var andFilter = GetOrCreateAndFilter();
                 var primitiveValues = valueConverter.ConvertValues(values);
@@ -103,8 +103,8 @@ namespace DataverseQuery.QueryBuilder
             Action<QueryExpressionBuilder<TTarget>> configure)
             where TTarget : Entity
         {
-            ArgumentNullException.ThrowIfNull(navigation);
-            ArgumentNullException.ThrowIfNull(configure);
+            Guard.ThrowIfNull(navigation, nameof(navigation));
+            Guard.ThrowIfNull(configure, nameof(configure));
 
             return AddExpand(navigation, configure, true);
         }
@@ -114,8 +114,8 @@ namespace DataverseQuery.QueryBuilder
             Action<QueryExpressionBuilder<TTarget>> configure)
             where TTarget : Entity
         {
-            ArgumentNullException.ThrowIfNull(navigation);
-            ArgumentNullException.ThrowIfNull(configure);
+            Guard.ThrowIfNull(navigation, nameof(navigation));
+            Guard.ThrowIfNull(configure, nameof(configure));
 
             return AddExpand(navigation, configure, false);
         }
@@ -162,7 +162,14 @@ namespace DataverseQuery.QueryBuilder
         {
             var query = CreateQuery();
             var links = ProjectionLink.AddLinks(query.LinkEntities, expands, "dq");
-            return new ProjectedQuery<TResult>(query, results => ProjectionRow<TEntity>.Map(results, links, TResult.Create));
+#if NETFRAMEWORK
+            // .NET Framework cannot dispatch static abstract interface members. Bind once per query.
+            var factory = (Func<ProjectionRow<TEntity>, TResult>)Delegate.CreateDelegate(
+                typeof(Func<ProjectionRow<TEntity>, TResult>), typeof(TResult), "Create");
+#else
+            Func<ProjectionRow<TEntity>, TResult> factory = TResult.Create;
+#endif
+            return new ProjectedQuery<TResult>(query, results => ProjectionRow<TEntity>.Map(results, links, factory));
         }
 
         private QueryExpression CreateQuery() => new(entityLogicalName)
@@ -183,7 +190,7 @@ namespace DataverseQuery.QueryBuilder
             LogicalOperator logicalOperator,
             Action<WhereGroupBuilder<TEntity>> configure)
         {
-            ArgumentNullException.ThrowIfNull(configure);
+            Guard.ThrowIfNull(configure, nameof(configure));
 
             var groupBuilder = new WhereGroupBuilder<TEntity>(attributeNameResolver, valueConverter);
             configure(groupBuilder);
