@@ -118,7 +118,9 @@ To create a release:
 2. Push the tag (`git push origin v1.0.0`)
 3. The release pipeline will automatically build and publish the NuGet package
 
-**Note**: Publishing to NuGet requires the `NUGET_API_KEY` secret to be configured in the repository settings.
+**One-time setup for NuGet Trusted Publishing (OIDC):**
+1. On NuGet.org, create a Trusted Publishing policy for `delegateas/DataverseQuery` and workflow `release.yml`. Leave the environment blank.
+2. Set the GitHub Actions repository variable `NUGET_USER` to the NuGet.org username of the account that created the policy. No stored API key is required.
 
 ### Contributing
 
