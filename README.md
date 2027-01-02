@@ -90,6 +90,30 @@ var teams = map(service.RetrieveMultiple(query));
 
 Query construction is offline. XrmContext's `RelationshipMetadata` supplies the intersect columns and `IntersectEntityName` for both directions. If your proxies predate this field, regenerate them before using N:N expansions. The collection contains only projected users, with no intermediate record. Each N:N expansion uses two SDK links. The schema name is not used as a guess for the table name.
 
+### Filter parents by related records
+
+Use a collection navigation to qualify parents without returning the related records. For example, select only the names of teams that have members and whose members are all enabled:
+
+```csharp
+var (query, map) = new QueryExpressionBuilder<Team>()
+    .WhereAny(t => t.teammembership_association)
+    .WhereAll(t => t.teammembership_association, users => users
+        .Where(u => u.IsDisabled, ConditionOperator.Equal, false))
+    .Select(t => t.Name)
+    .Build<TeamLabel>();
+```
+
+| Method | Parent qualifies when | Empty collection |
+| --- | --- | --- |
+| `WhereAny(navigation, predicate)` | At least one matches | No |
+| `WhereNotAny(navigation, predicate)` | None match | Yes |
+| `WhereAll(navigation, predicate)` | Every record matches | Yes |
+| `WhereNotAll(navigation, predicate)` | At least one fails | No |
+
+Omit the predicate on `WhereAny` or `WhereNotAny` to test for presence or absence. `WhereAll` and `WhereNotAll` check for counterexamples: a null `IsDisabled` fails the equality test above. Operators that cannot be safely inverted throw `NotSupportedException` during configuration.
+
+The predicate supports `Where`, condition groups, condition extensions and nested relationship filters. `WhereAny(group => ...)` and `WhereAll(group => ...)` still group conditions with OR and AND. Relationship filters work with `Build()` and `Build<TResult>()` and use the same 1:N and N:N metadata as `Expand`. To also return related records, add an independent `Expand` with its own selection and criteria.
+
 ### Build a plain QueryExpression
 
 For dynamic composition without a generated mapper, use `Build()`. Plain `Build()` uses inner joins and returns the SDK query only:
@@ -105,6 +129,8 @@ var query = new QueryExpressionBuilder<Account>()
 ```
 
 ## Development
+
+The optional read-only membership integration test runs when `DATAVERSEQUERY_TEST_CONNECTION` is set to a Dataverse `ServiceClient` connection string. It compares filters against an outer join for up to 50 teams. Use a test environment with visible team memberships and fewer than one page of joined results.
 
 ### CI/CD Pipelines
 
