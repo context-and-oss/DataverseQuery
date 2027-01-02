@@ -14,27 +14,10 @@ internal sealed record ProjectionLink(string Alias, string Key, ProjectionLink[]
         foreach (var expand in expands)
         {
             var join = prefix == null ? JoinOperator.Inner : JoinOperator.LeftOuter;
-            var (from, to, intersect) = EntityMetadata.Join(expand);
-            var source = EntityMetadata.Name(expand.SourceType);
-            var target = EntityMetadata.Name(expand.TargetType);
-            var destination = links;
-            if (intersect != null)
-            {
-                // The bridge contributes no projected fields or extra level in the result shape.
-                var bridge = new LinkEntity(source, intersect, EntityMetadata.Key(expand.SourceType), from, join);
-                links.Add(bridge);
-                destination = bridge.LinkEntities;
-                source = intersect;
-                from = to;
-                to = EntityMetadata.Key(expand.TargetType);
-            }
-
-            var link = new LinkEntity(source, target, from, to, join)
-            {
-                Columns = new ColumnSet(expand.Columns.Columns.ToArray()) { AllColumns = expand.Columns.AllColumns },
-                LinkCriteria = expand.Criteria,
-            };
-            destination.Add(link);
+            var (root, link) = expand.Relationship.CreateLinks(join);
+            link.Columns = new ColumnSet(expand.Columns.Columns.ToArray()) { AllColumns = expand.Columns.AllColumns };
+            link.LinkCriteria = expand.Criteria;
+            links.Add(root);
             if (prefix == null)
             {
                 AddLinks(link.LinkEntities, expand.Children, null);
@@ -43,7 +26,7 @@ internal sealed record ProjectionLink(string Alias, string Key, ProjectionLink[]
 
             var alias = prefix + "_" + projections.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
             link.EntityAlias = alias;
-            var key = EntityMetadata.Key(expand.TargetType);
+            var key = EntityMetadata.Key(expand.Relationship.TargetType);
             if (!link.Columns.AllColumns && !link.Columns.Columns.Contains(key, StringComparer.Ordinal))
             {
                 link.Columns.AddColumn(key);

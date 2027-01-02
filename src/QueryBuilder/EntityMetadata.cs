@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using System.Reflection;
 using Microsoft.Xrm.Sdk;
 using Microsoft.Xrm.Sdk.Client;
@@ -12,11 +13,23 @@ internal static class EntityMetadata
     internal static string Key(Type type) => type.GetProperty(nameof(Entity.Id))?.GetCustomAttribute<AttributeLogicalNameAttribute>()?.LogicalName
         ?? throw new InvalidOperationException($"Missing primary key metadata for {type.Name}.Id.");
 
-    internal static (string From, string To, string? Intersect) Join(ExpandBuilder expand)
+    internal static Relationship Resolve(Type source, Type target, LambdaExpression navigation, bool collection)
     {
-        var source = expand.SourceType;
-        var target = expand.TargetType;
-        var property = expand.Navigation;
+        if (navigation.Body is not MemberExpression { Member: PropertyInfo property } member
+            || member.Expression != navigation.Parameters[0]
+            || property.GetCustomAttribute<RelationshipSchemaNameAttribute>() is not { } relationship)
+        {
+            throw new ArgumentException("Select a direct relationship property.", nameof(navigation));
+        }
+
+        return new Relationship(source, target, property, relationship.SchemaName, collection);
+    }
+
+    internal static (string From, string To, string? Intersect) Join(Relationship relationship)
+    {
+        var source = relationship.SourceType;
+        var target = relationship.TargetType;
+        var property = relationship.Navigation;
 
         // XrmContext emits this attribute in the consumer's namespace.
         var metadata = property.CustomAttributes.SingleOrDefault(a => a.AttributeType.Name == "RelationshipMetadataAttribute");
@@ -30,18 +43,18 @@ internal static class EntityMetadata
             }
 
             // XrmContext already orders the intersect columns relative to this navigation.
-            if (expand.IsCollection && args[0].Value as string == "ManyToMany")
+            if (relationship.IsCollection && args[0].Value as string == "ManyToMany")
             {
                 var intersect = args.Count > 5 ? args[5].Value as string : null;
                 if (string.IsNullOrWhiteSpace(intersect))
                 {
-                    throw new InvalidOperationException($"Missing IntersectEntityName for {expand.RelationshipName}. Regenerate the proxies with XrmContext.");
+                    throw new InvalidOperationException($"Missing IntersectEntityName for {relationship.RelationshipName}. Regenerate the proxies with XrmContext.");
                 }
 
                 return (from, to, intersect);
             }
 
-            var expected = expand.IsCollection ? "OneToMany" : "ManyToOne";
+            var expected = relationship.IsCollection ? "OneToMany" : "ManyToOne";
             if (args[0].Value as string != expected)
             {
                 throw new NotSupportedException($"Unsupported relationship metadata on {property.Name}.");
@@ -51,10 +64,10 @@ internal static class EntityMetadata
         }
 
         // Older proxies annotate the lookup only on the referencing side.
-        var reference = expand.IsCollection ? target.GetProperties().SingleOrDefault(p => p.PropertyType == source
-            && p.GetCustomAttribute<RelationshipSchemaNameAttribute>()?.SchemaName == expand.RelationshipName) : property;
+        var reference = relationship.IsCollection ? target.GetProperties().SingleOrDefault(p => p.PropertyType == source
+            && p.GetCustomAttribute<RelationshipSchemaNameAttribute>()?.SchemaName == relationship.RelationshipName) : property;
         var lookup = reference?.GetCustomAttribute<AttributeLogicalNameAttribute>()?.LogicalName
-            ?? throw new InvalidOperationException($"Cannot determine lookup for {expand.RelationshipName}.");
-        return expand.IsCollection ? (Key(source), lookup, null) : (lookup, Key(target), null);
+            ?? throw new InvalidOperationException($"Cannot determine lookup for {relationship.RelationshipName}.");
+        return relationship.IsCollection ? (Key(source), lookup, null) : (lookup, Key(target), null);
     }
 }

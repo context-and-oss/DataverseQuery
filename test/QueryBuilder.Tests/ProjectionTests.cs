@@ -214,21 +214,4 @@ public partial class ProjectionTests
         [RelationshipMetadata("ManyToOne", "custom_owner", "account", "accountid", "Referencing")]
         public Account Owner { get; set; }
     }
-
-    // Matches the attribute emitted into the proxy namespace by XrmContext.
-    [AttributeUsage(AttributeTargets.Property)]
-    private sealed class RelationshipMetadataAttribute(string relationshipType, string from, string target, string to, string role, string? intersectEntityName = null) : Attribute
-    {
-        public string RelationshipType { get; } = relationshipType;
-
-        public string ThisEntityAttribute { get; } = from;
-
-        public string RelatedEntity { get; } = target;
-
-        public string RelatedEntityAttribute { get; } = to;
-
-        public string ThisEntityRole { get; } = role;
-
-        public string? IntersectEntityName { get; } = intersectEntityName;
-    }
 }

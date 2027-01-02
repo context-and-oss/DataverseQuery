@@ -1,5 +1,4 @@
 using System.Linq.Expressions;
-using System.Reflection;
 using DataverseQuery.QueryBuilder.Interfaces;
 using DataverseQuery.QueryBuilder.Services;
 using Microsoft.Xrm.Sdk;
@@ -12,10 +11,9 @@ namespace DataverseQuery.QueryBuilder
     {
         private readonly string entityLogicalName;
         private readonly List<string> columns = new();
-        private readonly List<FilterExpression> filters = new();
         private readonly List<ExpandBuilder> expands = new();
         private readonly IAttributeNameResolver attributeNameResolver;
-        private readonly IValueConverter valueConverter;
+        private readonly RelationshipFilterBuilder<TEntity> criteria;
         private int? topCount;
 
         /// <summary>
@@ -39,7 +37,8 @@ namespace DataverseQuery.QueryBuilder
             entityLogicalName = EntityMetadata.Name(typeof(TEntity));
 
             this.attributeNameResolver = attributeNameResolver ?? throw new ArgumentNullException(nameof(attributeNameResolver));
-            this.valueConverter = valueConverter ?? throw new ArgumentNullException(nameof(valueConverter));
+            Guard.ThrowIfNull(valueConverter, nameof(valueConverter));
+            criteria = new RelationshipFilterBuilder<TEntity>(attributeNameResolver, valueConverter);
         }
 
         private ColumnSet GetColumns()
@@ -47,20 +46,6 @@ namespace DataverseQuery.QueryBuilder
             return columns.Count > 0
                 ? new ColumnSet(columns.ToArray())
                 : new ColumnSet(true);
-        }
-
-        private FilterExpression GetCombinedFilter()
-        {
-            if (filters.Count == 0)
-                return new FilterExpression();
-
-            var filter = new FilterExpression(LogicalOperator.And);
-            foreach (var f in filters)
-            {
-                filter.AddFilter(f);
-            }
-
-            return filter;
         }
 
         public QueryExpressionBuilder<TEntity> Select(params Expression<Func<TEntity, object?>>[] selectors)
@@ -84,17 +69,7 @@ namespace DataverseQuery.QueryBuilder
             ConditionOperator op,
             params TValue[] values)
         {
-            Guard.ThrowIfNull(fieldSelector, nameof(fieldSelector));
-            Guard.ThrowIfNull(values, nameof(values));
-
-            var name = attributeNameResolver.GetAttributeName(fieldSelector);
-            if (name is { Length: > 0 })
-            {
-                var andFilter = GetOrCreateAndFilter();
-                var primitiveValues = valueConverter.ConvertValues(values);
-                andFilter.AddCondition(name, op, primitiveValues);
-            }
-
+            criteria.Where(fieldSelector, op, values);
             return this;
         }
 
@@ -129,23 +104,13 @@ namespace DataverseQuery.QueryBuilder
         private QueryExpressionBuilder<TEntity> AddExpand<TTarget>(LambdaExpression navigation, Action<QueryExpressionBuilder<TTarget>> configure, bool collection)
             where TTarget : Entity
         {
-            if (navigation.Body is not MemberExpression { Member: PropertyInfo property } member
-                || member.Expression != navigation.Parameters[0]
-                || property.GetCustomAttribute<RelationshipSchemaNameAttribute>() is not { } relationship)
-            {
-                throw new ArgumentException("Select a direct relationship property.", nameof(navigation));
-            }
-
+            var relationship = EntityMetadata.Resolve(typeof(TEntity), typeof(TTarget), navigation, collection);
             var child = new QueryExpressionBuilder<TTarget>();
             configure(child);
             expands.Add(new ExpandBuilder(
-                typeof(TEntity),
-                typeof(TTarget),
-                property,
-                relationship.SchemaName,
-                collection,
+                relationship,
                 child.GetColumns(),
-                child.GetCombinedFilter(),
+                child.criteria.GetCombinedFilter(),
                 child.expands));
             return this;
         }
@@ -175,7 +140,7 @@ namespace DataverseQuery.QueryBuilder
         private QueryExpression CreateQuery() => new(entityLogicalName)
         {
             ColumnSet = GetColumns(),
-            Criteria = GetCombinedFilter(),
+            Criteria = criteria.GetCombinedFilter(),
             TopCount = topCount,
         };
 
@@ -190,22 +155,7 @@ namespace DataverseQuery.QueryBuilder
             LogicalOperator logicalOperator,
             Action<WhereGroupBuilder<TEntity>> configure)
         {
-            Guard.ThrowIfNull(configure, nameof(configure));
-
-            var groupBuilder = new WhereGroupBuilder<TEntity>(attributeNameResolver, valueConverter);
-            configure(groupBuilder);
-
-            if (groupBuilder.HasConditions)
-            {
-                var groupFilter = new FilterExpression(logicalOperator);
-                foreach (var condition in groupBuilder.GetConditions())
-                {
-                    groupFilter.AddCondition(condition);
-                }
-
-                filters.Add(groupFilter);
-            }
-
+            criteria.WhereGroup(logicalOperator, configure);
             return this;
         }
 
@@ -237,6 +187,40 @@ namespace DataverseQuery.QueryBuilder
         public QueryExpressionBuilder<TEntity> WhereAny(Action<WhereGroupBuilder<TEntity>> configure)
             => OrWhereGroup(configure);
 
+        public QueryExpressionBuilder<TEntity> WhereAny<TTarget>(
+            Expression<Func<TEntity, IEnumerable<TTarget>>> navigation)
+            where TTarget : Entity
+        {
+            criteria.WhereAny(navigation);
+            return this;
+        }
+
+        public QueryExpressionBuilder<TEntity> WhereAny<TTarget>(
+            Expression<Func<TEntity, IEnumerable<TTarget>>> navigation,
+            Action<RelationshipFilterBuilder<TTarget>> configure)
+            where TTarget : Entity
+        {
+            criteria.WhereAny(navigation, configure);
+            return this;
+        }
+
+        public QueryExpressionBuilder<TEntity> WhereNotAny<TTarget>(
+            Expression<Func<TEntity, IEnumerable<TTarget>>> navigation)
+            where TTarget : Entity
+        {
+            criteria.WhereNotAny(navigation);
+            return this;
+        }
+
+        public QueryExpressionBuilder<TEntity> WhereNotAny<TTarget>(
+            Expression<Func<TEntity, IEnumerable<TTarget>>> navigation,
+            Action<RelationshipFilterBuilder<TTarget>> configure)
+            where TTarget : Entity
+        {
+            criteria.WhereNotAny(navigation, configure);
+            return this;
+        }
+
         /// <summary>
         /// Adds multiple AND conditions to a single filter group.
         /// Convenience method for creating AND groups.
@@ -247,16 +231,22 @@ namespace DataverseQuery.QueryBuilder
         public QueryExpressionBuilder<TEntity> WhereAll(Action<WhereGroupBuilder<TEntity>> configure)
             => AndWhereGroup(configure);
 
-        private FilterExpression GetOrCreateAndFilter()
+        public QueryExpressionBuilder<TEntity> WhereAll<TTarget>(
+            Expression<Func<TEntity, IEnumerable<TTarget>>> navigation,
+            Action<RelationshipFilterBuilder<TTarget>> configure)
+            where TTarget : Entity
         {
-            var andFilter = filters.LastOrDefault(f => f.FilterOperator == LogicalOperator.And);
-            if (andFilter == null)
-            {
-                andFilter = new FilterExpression(LogicalOperator.And);
-                filters.Add(andFilter);
-            }
+            criteria.WhereAll(navigation, configure);
+            return this;
+        }
 
-            return andFilter;
+        public QueryExpressionBuilder<TEntity> WhereNotAll<TTarget>(
+            Expression<Func<TEntity, IEnumerable<TTarget>>> navigation,
+            Action<RelationshipFilterBuilder<TTarget>> configure)
+            where TTarget : Entity
+        {
+            criteria.WhereNotAll(navigation, configure);
+            return this;
         }
     }
 }
